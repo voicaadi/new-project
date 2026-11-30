@@ -1,8 +1,8 @@
-name: CI/CD - Build, Push and Deploy
+name: CI/CD - GHCR and Kubernetes
 
 on:
   push:
-    branches: ["main"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
   packages: write
 
 concurrency:
-  group: local-kubernetes-production
+  group: new-project-production
   cancel-in-progress: false
 
 env:
@@ -19,18 +19,16 @@ env:
 
 jobs:
   build-and-push:
-    name: Test, build and push images
+    name: Build and publish Docker images
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate backend JavaScript
-        run: node --check backend/server.js
-
-      - name: Validate frontend JavaScript
-        run: node --check frontend/app.js
+      - name: Validate JavaScript
+        run: |
+          node --check backend/server.js
+          node --check frontend/app.js
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -41,17 +39,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Generate image tags
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: |
-            ${{ env.BACKEND_IMAGE }}
-            ${{ env.FRONTEND_IMAGE }}
-          tags: |
-            type=sha,format=long
-            type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build and push backend
         uses: docker/build-push-action@v6
@@ -77,91 +64,33 @@ jobs:
           cache-from: type=gha,scope=frontend
           cache-to: type=gha,mode=max,scope=frontend
 
-  deploy-local:
-    name: Deploy to local Kubernetes
+  deploy:
+    name: Deploy to Kubernetes
     needs: build-and-push
-    runs-on: [self-hosted, linux, x64]
-    environment: local-kubernetes
-
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
 
-      - name: Verify local Kubernetes connection
-        run: |
-          kubectl config current-context
-          kubectl cluster-info
-          kubectl get nodes
-
-      - name: Verify required GitHub secrets
+      - name: Configure Kubernetes access
         env:
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
         run: |
-          test -n "$POSTGRES_PASSWORD" || { echo "Missing POSTGRES_PASSWORD"; exit 1; }
-          test -n "$GHCR_USERNAME" || { echo "Missing GHCR_USERNAME"; exit 1; }
-          test -n "$GHCR_PULL_TOKEN" || { echo "Missing GHCR_PULL_TOKEN"; exit 1; }
-
-      - name: Create or update Kubernetes secrets
-        env:
-          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
-        run: |
-          kubectl create secret generic postgres-secret \
-            --namespace default \
-            --from-literal=POSTGRES_USER=webapp_user \
-            --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-            --from-literal=POSTGRES_DB=webapp_db \
-            --dry-run=client -o yaml | kubectl apply -f -
-
-          kubectl create secret docker-registry ghcr-pull \
-            --namespace default \
-            --docker-server=ghcr.io \
-            --docker-username="$GHCR_USERNAME" \
-            --docker-password="$GHCR_PULL_TOKEN" \
-            --dry-run=client -o yaml | kubectl apply -f -
-
-          kubectl patch serviceaccount default \
-            --namespace default \
-            --type merge \
-            -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
-
-      - name: Apply database and application configuration
-        run: |
-          kubectl apply -f k8s/postgres-pv.yaml
-          kubectl apply -f k8s/backend-configmap.yaml
-          kubectl apply -f k8s/postgres-deployment.yaml
-          kubectl apply -f k8s/postgres-service.yaml
-          kubectl apply -f k8s/backend-service.yaml
-          kubectl apply -f k8s/frontend-service.yaml
-          kubectl apply -f k8s/ingress.yaml
-          kubectl apply -f k8s/backend-deployment.yaml
-          kubectl apply -f k8s/frontend-deployment.yaml
-
-      - name: Wait for PostgreSQL
-        run: kubectl rollout status deployment/postgres-deployment --namespace default --timeout=180s
+          test -n "$KUBE_CONFIG_B64" || { echo "Missing KUBE_CONFIG_B64 repository secret"; exit 1; }
+          mkdir -p "$HOME/.kube"
+          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+          kubectl get deployments --namespace default
 
       - name: Update application images
         run: |
           kubectl set image deployment/backend-deployment \
-            backend="${BACKEND_IMAGE}:sha-${GITHUB_SHA}" \
-            --namespace default
-
+            backend="${BACKEND_IMAGE}:sha-${GITHUB_SHA}" --namespace default
           kubectl set image deployment/frontend-deployment \
-            frontend="${FRONTEND_IMAGE}:sha-${GITHUB_SHA}" \
-            --namespace default
-        env:
-          BACKEND_IMAGE: ${{ env.BACKEND_IMAGE }}
-          FRONTEND_IMAGE: ${{ env.FRONTEND_IMAGE }}
+            frontend="${FRONTEND_IMAGE}:sha-${GITHUB_SHA}" --namespace default
 
-      - name: Wait for application rollout
+      - name: Verify deployment
         run: |
           kubectl rollout status deployment/backend-deployment --namespace default --timeout=180s
           kubectl rollout status deployment/frontend-deployment --namespace default --timeout=180s
-
-      - name: Show deployed resources
-        if: always()
-        run: |
-          kubectl get deployments,pods,services --namespace default
+          kubectl get deployments,pods --namespace default
