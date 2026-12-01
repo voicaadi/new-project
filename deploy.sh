@@ -1,5 +1,5 @@
 #!/bin/bash
-set -euo pipefail
+set -e
 
 # Create secrets separately before running this script:
 # kubectl create secret generic postgres-secret \
@@ -8,7 +8,7 @@ set -euo pipefail
 #   --from-literal=POSTGRES_DB=webapp_db \
 #   --dry-run=client -o yaml | kubectl apply -f -
 
-kubectl get secret postgres-secret >/dev/null
+#kubectl get secret postgres-secret >/dev/null
 
 kubectl apply -f k8s/postgres-pv.yaml
 kubectl apply -f k8s/backend-configmap.yaml
