@@ -64,25 +64,19 @@ jobs:
   deploy:
     name: Deploy to Kubernetes
     needs: build-and-push
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
 
-      - name: Configure Kubernetes access
-        env:
-          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+      - name: Verify Kubernetes connection
         run: |
-          test -n "$KUBE_CONFIG_B64" || {
-            echo "Missing KUBE_CONFIG_B64 repository secret"
-            exit 1
-          }
-
-          mkdir -p "$HOME/.kube"
-          printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-
+          kubectl config current-context
+          kubectl get nodes
           kubectl get deployments --namespace default
 
       - name: Update application images
