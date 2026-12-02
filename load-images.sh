@@ -5,10 +5,10 @@ set -e
 echo "Loading Docker images to Kubernetes cluster..."
 
 # Check if minikube is running
-if command -v minikube &> /dev/null && minikube status &> /dev/null; then
+if command -v kubectl &> /dev/null && kubectl cluster-info &> /dev/null; then
     echo " Loading images to minikube..."
-    minikube image load k8s-demo-backend:latest
-    minikube image load k8s-demo-frontend:latest
+    kubectl image load k8s-demo-backend:latest
+    kubectl image load k8s-demo-frontend:latest
     echo " Images loaded to minikube successfully!"
 elif command -v kind &> /dev/null; then
     echo " Loading images to kind cluster..."
