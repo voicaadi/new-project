@@ -17,3 +17,22 @@ npm-debug.log*
 
 # Kubernetes
 *.log
+
+# GitHub Actions self-hosted runner
+actions-runner/
+
+# Environment files
+.env
+.env.*
+
+# Dependencies
+node_modules/
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+
+# Logs
+*.log

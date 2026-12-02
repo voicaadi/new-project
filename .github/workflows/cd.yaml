@@ -1,4 +1,5 @@
-name: CI/CD - GHCR and Kubernetes
+
+name: CD - GHCR and Kubernetes
 
 on:
   push:
@@ -21,14 +22,10 @@ jobs:
   build-and-push:
     name: Build and publish Docker images
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Validate JavaScript
-        run: |
-          node --check backend/server.js
-          node --check frontend/app.js
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -68,6 +65,7 @@ jobs:
     name: Deploy to Kubernetes
     needs: build-and-push
     runs-on: ubuntu-latest
+
     steps:
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
@@ -76,16 +74,22 @@ jobs:
         env:
           KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
         run: |
-          test -n "$KUBE_CONFIG_B64" || { echo "Missing KUBE_CONFIG_B64 repository secret"; exit 1; }
+          test -n "$KUBE_CONFIG_B64" || {
+            echo "Missing KUBE_CONFIG_B64 repository secret"
+            exit 1
+          }
+
           mkdir -p "$HOME/.kube"
           printf '%s' "$KUBE_CONFIG_B64" | base64 --decode > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
+
           kubectl get deployments --namespace default
 
       - name: Update application images
         run: |
           kubectl set image deployment/backend-deployment \
             backend="${BACKEND_IMAGE}:sha-${GITHUB_SHA}" --namespace default
+
           kubectl set image deployment/frontend-deployment \
             frontend="${FRONTEND_IMAGE}:sha-${GITHUB_SHA}" --namespace default
 
