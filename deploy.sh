@@ -9,7 +9,8 @@ set -e
 #   --dry-run=client -o yaml | kubectl apply -f -
 
 #kubectl get secret postgres-secret >/dev/null
-
+cd backend && docker build -t backend:latest . && cd ..
+cd frontend && docker build -t frontend:latest . && cd ..
 kubectl apply -f k8s/postgres-pv.yaml
 kubectl apply -f k8s/backend-configmap.yaml
 kubectl apply -f k8s/postgres-deployment.yaml
